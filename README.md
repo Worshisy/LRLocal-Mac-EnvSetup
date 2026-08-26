@@ -34,6 +34,7 @@ Day-to-day scripts (see [FIELD-RUNBOOK.md](FIELD-RUNBOOK.md)):
 | `field-000-jobs.sh` | mini | RTK monitor + USRP RX→SSD + PSD viewer + file browser in detached tmux |
 | `field-001-psd-web.py` | mini | newest-PSD browser view on :8081 (job `psd` of field-000) |
 | `field-020-empty-rx-data.sh` | mini | wipe RX captures — pick records to keep (Enter = newest), one confirm |
+| `field-021-empty-beacon-checks.sh` | mini | wipe beacon-verifier results (`<volume>/beacon-checks/`) — same pick-what-to-keep flow. `--history` also clears the trend log, `--yes` runs unattended for fleet loops |
 | `field-010-update-repos.sh` | mini | git pull LRLocal-V2 + USRP + RTK repos + this kit through the operator tunnel (FT232 excluded) |
 | `host-000-ssh-config.sh` | laptop (macOS / Git Bash) | `ssh ddh-mac-0X` / `ssh ddh-pi4-beacon` shortcuts + reverse SOCKS forward + host-key quieting |
 | `host-001-ssh-config-windows.ps1` | laptop (Windows) | runs host-000, then the Windows-only fixes: config ACLs, an `ssh -F` profile wrapper, verification |
