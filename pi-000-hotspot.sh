@@ -216,6 +216,21 @@ tx_status() {  # health summary, then LIVE TX output (like attach) — Ctrl-C ex
   else
     echo "[summary] service ${state^^} · run.log: $nerr error / $nwarn warning line(s) — check: ${logdir}run.log"
   fi
+  # [c] current gain at a glance (Yi 2026-08-27): live --gain is what run.sh
+  # passed AFTER the PA_BACKOFF clamp = the gain the radio was actually asked
+  # for. Compare with run.conf so an un-restarted GAIN edit is obvious.
+  local live_g conf_g pab exp_g
+  live_g="$(pgrep -af tx_beacon_b200 | grep -o -e '--gain [0-9.]*' | head -1 | awk '{print $2}')"
+  conf_g="$(awk -F= '/^GAIN=/{print $2; exit}' "$proj/run.conf" | awk '{print $1}')"
+  pab="$(awk -F= '/^PA_BACKOFF=/{print $2; exit}' "$proj/run.conf" | awk '{print $1}')"
+  exp_g="$(awk -v g="${conf_g:-0}" -v b="$pab" 'BEGIN{e=g+0; if (b=="on" && e>80) e=80; printf "%g", e}')"
+  if [ -z "$live_g" ]; then
+    echo "[gain] no tx_beacon process — run.conf GAIN=${conf_g:-?} (PA_BACKOFF=${pab:-?})"
+  elif [ "$live_g" = "$exp_g" ]; then
+    echo "[gain] live TX gain $live_g dB ✓  (run.conf GAIN=$conf_g, PA_BACKOFF=${pab:-off})"
+  else
+    echo "[gain] live TX gain $live_g dB ≠ run.conf effective $exp_g dB (GAIN=$conf_g, PA_BACKOFF=${pab:-off}) — restart pending: tx_restart"
+  fi
   echo "── live TX output (Ctrl-C to exit; full snapshot: $proj/deploy/tx-status.sh) ──"
   journalctl -fu tx-beacon-b200mini.service -n 15
 }
@@ -233,7 +248,7 @@ Pi field shortcuts:
                  tx-beacon service so it's live immediately
   tx_gain        show the TX gain + PA back-off (11-tx run.conf)
   tx_gain 60     set 60 dB (B200 TX 0–89.75) AND restart the tx-beacon service
-  tx_status      health summary + LIVE TX output (Ctrl-C to exit)
+  tx_status      health summary + current TX gain + LIVE output (Ctrl-C to exit)
   tx_restart     restart the TX beacon service (re-reads run.conf)
   pi_restart     reboot the whole Pi (AP + TX auto-return in ~1 min)
   (web)          file browser at http://192.168.3.1:8082 — logs/captures in ~

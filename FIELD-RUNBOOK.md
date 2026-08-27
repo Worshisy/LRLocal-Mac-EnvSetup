@@ -236,7 +236,7 @@ GIT_SSH_COMMAND='ssh -o ProxyCommand="nc -X 5 -x 127.0.0.1:1080 %h %p"' \
 | `tx_freq` | show the TX center frequency (11-tx `run.conf`) |
 | `tx_freq 2.55` | set 2.55 GHz (GHz default, ≥1e6 = Hz, B200-range-checked) **and restart the tx-beacon service so it's live immediately** (asks sudo) |
 | `tx_gain` / `tx_gain 60` | show / set the TX gain (dB, B200 TX 0–89.75, range-checked) **and restart the tx-beacon service** (asks sudo); with `PA_BACKOFF=on` the effective gain clamps to 80 dB |
-| `tx_status` | health summary line, then **live TX output** (Ctrl-C exits; full snapshot: `deploy/tx-status.sh`) |
+| `tx_status` | health summary + **live TX gain vs run.conf** + **live TX output** (Ctrl-C exits; full snapshot: `deploy/tx-status.sh`) |
 | `tx_restart` | restart the TX beacon service (re-reads `run.conf`) |
 | `pi_restart` | reboot the whole Pi — AP + TX auto-return in ~1 min |
 
