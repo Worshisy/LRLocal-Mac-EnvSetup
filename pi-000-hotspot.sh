@@ -179,6 +179,31 @@ tx_freq() {  # tx_freq → show; tx_freq 2.55 → set 2.55 GHz (≥1e6 = Hz) in 
     echo "! restart failed — run:  sudo systemctl restart tx-beacon-b200mini"
   fi
 }
+tx_gain() {  # tx_gain -> show; tx_gain 60 -> set 60 dB in 11-tx run.conf AND restart tx
+  local conf="$HOME/USRP_study_yishen/11-tx-beacon-usrpb200-code/run.conf" db
+  [ -f "$conf" ] || { echo "run.conf not found: $conf"; return 1; }
+  if [ $# -eq 0 ]; then
+    grep -nE '^(GAIN|PA_BACKOFF)=' "$conf"
+    echo "(change:  tx_gain 60   = 60 dB; PA_BACKOFF=on clamps the effective gain to 80 max)"
+    return 0
+  fi
+  case "$1" in ''|*[!0-9.]*) echo "bad gain '$1' — dB number (e.g. 60); B200 TX range 0–89.75 dB"; return 1;; esac
+  db=$(awk -v x="$1" 'BEGIN{v=x+0; if (v>=0 && v<=89.75) printf "%g", v}')
+  [ -n "$db" ] || { echo "bad gain '$1' — B200 TX range 0–89.75 dB"; return 1; }
+  sed -i "s/^GAIN=.*/GAIN=$db/" "$conf" && echo "set: $(grep '^GAIN=' "$conf")   ($conf)"
+  # PA back-off (run.sh §3b, proj-30 RESULTS.md): with PA_BACKOFF=on the
+  # effective gain is min(GAIN, 80) — warn so a >80 request isn't a surprise
+  if grep -q '^PA_BACKOFF=on' "$conf" && awk -v g="$db" 'BEGIN{exit !(g>80)}'; then
+    echo "note: PA_BACKOFF=on → effective gain will clamp to 80 dB (set PA_BACKOFF=off for no-PA bench runs)"
+  fi
+  # run.conf is read at process start only → restart the TX service (system
+  # unit, deploy/README §3) so the new gain is live immediately
+  if sudo systemctl restart tx-beacon-b200mini.service; then
+    sleep 2; echo "tx-beacon restarted → now: $(pgrep -af tx_beacon | grep -o -e '--gain [^ ]*' | head -1)"
+  else
+    echo "! restart failed — run:  sudo systemctl restart tx-beacon-b200mini"
+  fi
+}
 tx_status() {  # health summary, then LIVE TX output (like attach) — Ctrl-C exits
   local proj="$HOME/USRP_study_yishen/11-tx-beacon-usrpb200-code" logdir nerr nwarn state
   logdir="$(ls -td "$proj"/logs/*/ 2>/dev/null | head -1)"
@@ -206,6 +231,8 @@ Pi field shortcuts:
   tx_freq        show the TX center frequency (11-tx run.conf)
   tx_freq 2.55   set it to 2.55 GHz (GHz by default; ≥1e6 = Hz) AND restart the
                  tx-beacon service so it's live immediately
+  tx_gain        show the TX gain + PA back-off (11-tx run.conf)
+  tx_gain 60     set 60 dB (B200 TX 0–89.75) AND restart the tx-beacon service
   tx_status      health summary + LIVE TX output (Ctrl-C to exit)
   tx_restart     restart the TX beacon service (re-reads run.conf)
   pi_restart     reboot the whole Pi (AP + TX auto-return in ~1 min)
