@@ -344,8 +344,10 @@ start_one() {
 # [c] `tmux kill-session` SIGHUPs the pane, so a live capture dies mid-write:
 # the .sc12 being written is truncated, run.log never gets its [done], and a
 # restart re-walks the AGC from its 73 dB ceiling (~25 s of hot data). On
-# 2026-08-28 a stop+start mid-run cost RX04/RX05 ~80 s of usable data each and
-# changed nothing — so make the cost visible before it happens.
+# 2026-08-28 a stop+start mid-run cost RX04 ~15.5 s and RX05 ~19.7 s of MISSING
+# samples plus ~25 s each of AGC walk-down, and changed nothing in the config —
+# so make the cost visible before it happens. (Gap figures verified server-side
+# two ways: coarse-RTK t0 + last-file byte length, and host-timestamp analysis.)
 # YES=1 skips the prompt (unattended fleet use).
 _capture_pid() {
   local p
