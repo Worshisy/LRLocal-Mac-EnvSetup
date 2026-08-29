@@ -26,6 +26,9 @@
 #                                          #   (relposned_<stamp>.csv / .debug.log)
 #   ./field-000-jobs.sh status             # what's running (+ newest rtk session)
 #   ./field-000-jobs.sh stop   [JOB]       # stop all, or one   (JOB = rtk|rx|psd|files|beacon)
+#                        stopping a LIVE capture warns + asks first (it truncates the
+#                        file being written and loses the AGC's settled gain).
+#                        YES=1 ./field-000-jobs.sh stop  skips the prompt (unattended).
 # Override autodetect:  REPO_BASE=/path  RTK_PORT=/dev/cu.usbmodemXXXX  RX_WEBPORT=8000
 #                        RX_FREQ=2.55     (pre-answers the freq prompt; GHz, or ≥1e6 = Hz)
 #                        RX_START=18:30|now  RX_START_TZ=utc  (pre-answer the start-time prompt)
@@ -338,6 +341,40 @@ start_one() {
   esac
 }
 
+# [c] `tmux kill-session` SIGHUPs the pane, so a live capture dies mid-write:
+# the .sc12 being written is truncated, run.log never gets its [done], and a
+# restart re-walks the AGC from its 73 dB ceiling (~25 s of hot data). On
+# 2026-08-28 a stop+start mid-run cost RX04/RX05 ~80 s of usable data each and
+# changed nothing — so make the cost visible before it happens.
+# YES=1 skips the prompt (unattended fleet use).
+_capture_pid() {
+  local p
+  for p in $(pgrep -f rx_to_ssd_b200 2>/dev/null); do
+    # comm check: the tmux SERVER argv can also carry the string — don't false-positive
+    case "$(ps -o comm= -p "$p" 2>/dev/null)" in *rx_to_ssd_b200) echo "$p"; return 0 ;; esac
+  done
+  return 1
+}
+confirm_stop_capture() {
+  local pid; pid="$(_capture_pid)" || return 0      # nothing capturing → nothing to warn about
+  local el sess n last
+  el="$(ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ')"
+  sess="$(grep '^\[out\]' "$LOGDIR/rx.log" 2>/dev/null | tail -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+  warn "an rx CAPTURE IS ACTIVE — pid $pid, running ${el:-?}"
+  if [ -n "$sess" ] && [ -d "$sess" ]; then
+    n=$(ls -1 "$sess"/*.sc12 2>/dev/null | wc -l | tr -d ' ')
+    last=$(ls -1t "$sess"/*.sc12 2>/dev/null | head -1)
+    warn "  session $(basename "$sess") — $n file(s) written so far"
+    [ -n "$last" ] && warn "  in-progress file $(basename "$last") WILL BE TRUNCATED"
+  fi
+  warn "  the AGC's settled gain is lost; on restart it re-walks from the ceiling"
+  if [ "${YES:-}" = 1 ]; then warn "  YES=1 — stopping anyway"; return 0; fi
+  [ -t 0 ] || { warn "  not a terminal — refusing. Re-run with YES=1 to stop anyway."; return 1; }
+  printf '  \033[1;33m!\033[0m really stop the capture? [y/N]: '
+  read -r _a
+  case "${_a:-}" in [yY]*) return 0 ;; *) ok "capture left running — nothing stopped"; return 1 ;; esac
+}
+
 case "$CMD" in
   start)
     need_tmux; need_conda
@@ -402,8 +439,13 @@ case "$CMD" in
     fi ;;
   stop)
     need_tmux
-    if [ -n "$TARGET" ]; then "$TMUX_BIN" kill-session -t "$TARGET" 2>/dev/null && ok "stopped $TARGET" || warn "no session $TARGET";
-    else for s in rtk rx psd files beacon; do "$TMUX_BIN" kill-session -t "$s" 2>/dev/null && ok "stopped $s"; done; fi ;;
+    if [ -n "$TARGET" ]; then
+      # [c] only the rx session owns the capture binary
+      [ "$TARGET" = rx ] && { confirm_stop_capture || exit 1; }
+      "$TMUX_BIN" kill-session -t "$TARGET" 2>/dev/null && ok "stopped $TARGET" || warn "no session $TARGET";
+    else
+      confirm_stop_capture || exit 1     # [c] declining aborts the whole stop — nothing is killed
+      for s in rtk rx psd files beacon; do "$TMUX_BIN" kill-session -t "$s" 2>/dev/null && ok "stopped $s"; done; fi ;;
   *)
     # [c] print the whole header comment block (stops at the first non-# line,
     # so it survives header growth — the old fixed 2,30p range leaked code)
