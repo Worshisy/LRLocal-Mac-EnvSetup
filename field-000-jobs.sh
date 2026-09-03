@@ -20,6 +20,7 @@
 #
 # Usage:
 #   ./field-000-jobs.sh start [JOB]        # start all four, or just one
+#                        BEACON_DELAY_MIN=2  (min before the FIRST beacon check; 0 = immediate)
 #   ./field-000-jobs.sh attach <JOB>       # attach to live output (Ctrl-b d to detach)
 #   ./field-000-jobs.sh logs   <JOB>       # tail -f the PROCESS log file
 #   ./field-000-jobs.sh data <rtk|rtk-debug># tail -f the newest rtk SESSION data
@@ -324,6 +325,11 @@ start_one() {
       # [c] beacon-RX verifier repeat loop (Yi task3 2026-08-05): quick check
       # every BEACON_QUICK_MIN (default 5) min + full check every
       # BEACON_FULL_MIN (default 60) min, against the newest live capture.
+      # [c] BEACON_DELAY_MIN (default 2) holds the FIRST check back that long.
+      # beacon starts last, so its old i=0 tick fired before the rx had the
+      # ~3.1 s of samples the checker needs — it failed "no usable capture" and
+      # the first real result was 5 min out. 2 min also clears the AGC
+      # walk-down (~45 s at --agc-interval 5). Set 0 for the old behaviour.
       # Results + history.csv → <capture volume>/beacon-checks/ (browse them
       # in the :8082 file browser). Needs numpy on this mini — see
       # 02-rx-beacon-verify/setup-env.sh if the start warns.
@@ -331,8 +337,8 @@ start_one() {
       local vdir="${RX_DIR%/01-rx-to-ssd-b200-agc}/02-rx-beacon-verify"
       [ -d "$vdir" ] || { warn "02-rx-beacon-verify missing — pull USRP_study_yishen first"; return 1; }
       "$TMUX_BIN" has-session -t beacon 2>/dev/null && { ok "beacon checks already running"; return 0; }
-      "$TMUX_BIN" new-session -d -s beacon "$(wrap "$vdir" "./repeat-check.sh run-fg ${BEACON_QUICK_MIN:-5} ${BEACON_FULL_MIN:-60}" "$LOGDIR/beacon.log")"
-      ok "beacon checks started (quick ${BEACON_QUICK_MIN:-5} min / full ${BEACON_FULL_MIN:-60} min) → <volume>/beacon-checks/" ;;
+      "$TMUX_BIN" new-session -d -s beacon "$(wrap "$vdir" "./repeat-check.sh run-fg ${BEACON_QUICK_MIN:-5} ${BEACON_FULL_MIN:-60} ${BEACON_DELAY_MIN:-2}" "$LOGDIR/beacon.log")"
+      ok "beacon checks started (first in ${BEACON_DELAY_MIN:-2} min, then quick ${BEACON_QUICK_MIN:-5} min / full ${BEACON_FULL_MIN:-60} min) → <volume>/beacon-checks/" ;;
     psd)
       # [c] newest-PSD browser view (Yi 2026-08-03): quick check of what the
       # rx capture is seeing, from the laptop at http://<mini-ip>:8081
