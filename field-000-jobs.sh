@@ -32,6 +32,7 @@
 # Override autodetect:  REPO_BASE=/path  RTK_PORT=/dev/cu.usbmodemXXXX  RX_WEBPORT=8000
 #                        RX_FREQ=2.55     (pre-answers the freq prompt; GHz, or ≥1e6 = Hz)
 #                        RX_START=18:30|now  RX_START_TZ=utc  (pre-answer the start-time prompt)
+#                        RX_AGC_INTERVAL=5   (sec between AGC gain changes; bigger = slower AGC)
 #                        RX_AGC_MIN=30      (pre-answers the AGC-floor prompt; dB, B200 RX 0-76)
 #                        BEACON_QUICK_MIN=5 BEACON_FULL_MIN=60  (beacon check cadence)
 #                        UPDATE_REPOS=1|0   (repo check at start: 1 = pull without asking, 0 = skip check)
@@ -243,6 +244,30 @@ ask_rx_start() {
 # rx run.conf AGC_MIN_DB — the gain the AGC walk-down will never go below).
 # Enter keeps the run.conf floor. Value in dB inside the B200 RX range 0–76;
 # RX_AGC_MIN=… pre-answers (also the no-tty path). (Yi 2026-08-27)
+# [c] AGC convergence rate (run.sh --agc-interval, rx run.conf AGC_INTERVAL_SEC):
+# the minimum seconds between gain changes. Bigger = slower, steadier AGC.
+# Enter keeps the run.conf value. RX_AGC_INTERVAL=… pre-answers (no-tty path).
+# (Yi 2026-09-02 — default moved to 5 s; it used to step every ~4 s.)
+RX_AGC_INTERVAL_SEC=""
+ask_rx_agc_interval() {
+  local conf_iv in
+  conf_iv="$(sed -n 's/^AGC_INTERVAL_SEC=\([^ #]*\).*/\1/p' "$RX_DIR/run.conf" 2>/dev/null | head -1)"
+  in="${RX_AGC_INTERVAL:-}"
+  if [ -z "$in" ] && [ ! -t 0 ]; then RX_AGC_INTERVAL_SEC=""; return 0; fi
+  while :; do
+    if [ -z "$in" ]; then
+      printf '  AGC convergence: seconds between gain changes [Enter = run.conf %s]: ' "${conf_iv:-default}"
+      read -r in
+      [ -z "$in" ] && { RX_AGC_INTERVAL_SEC=""; return 0; }
+    fi
+    case "$in" in
+      *[!0-9]*|'') warn "'$in' doesn't look like whole seconds (e.g. 5)"; in=""; continue ;;
+    esac
+    if [ "$in" -ge 1 ] && [ "$in" -le 600 ]; then RX_AGC_INTERVAL_SEC="$in"; return 0; fi
+    warn "'$in' is outside 1-600 s"; in=""
+  done
+}
+
 RX_AGC_MIN_DB=""
 ask_rx_agc_min() {
   local conf_min in
@@ -329,14 +354,16 @@ start_one() {
       ask_rx_freq                 # [c] confirm center freq every start; --freq overrides run.conf
       ask_rx_start                # [c] optional deferred start (run.sh --start)
       ask_rx_agc_min              # [c] optional AGC-floor override (run.sh --agc-min)
+      ask_rx_agc_interval         # [c] optional AGC convergence rate (run.sh --agc-interval)
       local freq_args=""
       [ -n "$RX_FREQ_HZ" ] && freq_args=" --freq $RX_FREQ_HZ"
       [ -n "$RX_START_HHMM" ] && freq_args="$freq_args --start $RX_START_HHMM${RX_START_TZ:+ --start-tz $RX_START_TZ}"
       [ -n "$RX_AGC_MIN_DB" ] && freq_args="$freq_args --agc-min $RX_AGC_MIN_DB"
+      [ -n "$RX_AGC_INTERVAL_SEC" ] && freq_args="$freq_args --agc-interval $RX_AGC_INTERVAL_SEC"
       # run.sh respects the active conda env; FORCE_RUN=1 is a non-tty fallback.
       # stdin </dev/null so no run.sh prompt can ever hang the detached pane.
       "$TMUX_BIN" new-session -d -s rx "$(wrap "$RX_DIR" "FORCE_RUN=1 ./run.sh$freq_args </dev/null" "$LOGDIR/rx.log")"
-      ok "rx started (freq ${RX_FREQ_HZ:-run.conf default} Hz${RX_AGC_MIN_DB:+, agc floor $RX_AGC_MIN_DB dB}${RX_START_HHMM:+, deferred to $RX_START_HHMM}) → 01-rx-to-ssd-b200-agc/run.sh  (log: $LOGDIR/rx.log)" ;;
+      ok "rx started (freq ${RX_FREQ_HZ:-run.conf default} Hz${RX_AGC_MIN_DB:+, agc floor $RX_AGC_MIN_DB dB}${RX_AGC_INTERVAL_SEC:+, agc interval ${RX_AGC_INTERVAL_SEC}s}${RX_START_HHMM:+, deferred to $RX_START_HHMM}) → 01-rx-to-ssd-b200-agc/run.sh  (log: $LOGDIR/rx.log)" ;;
     *) warn "unknown job '$1' (use rtk, rx, psd or files)"; return 1 ;;
   esac
 }
