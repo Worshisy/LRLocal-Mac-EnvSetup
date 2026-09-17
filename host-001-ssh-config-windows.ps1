@@ -186,6 +186,51 @@ if (-not $wrapperCfg) {
     }
 }
 
+# ── 3b. Install the beacon-Pi clock-sync ssh wrapper into the PowerShell profile ─
+# [c] The ~/.ssh/config clock push is an OpenSSH LocalCommand = a /bin/sh snippet.
+# Git Bash ssh has /bin/sh and fires it; Windows OpenSSH (what a hand-typed
+# PowerShell `ssh` uses) has no /bin/sh, so it errors and NEVER pushes the clock -
+# leaving the RTC-less Pi to misdate every TX log dir. This function pushes this
+# PC's clock (only /usr/bin/date is NOPASSWD on the Pi) before any beacon
+# connection, then hands off to the real ssh.exe. It preserves an -F wrapper if
+# section 3 found one, and defines `ssh` LAST so it wins over any prior wrapper.
+$syncMark = '# >>> LRLocal beacon clock-sync ssh wrapper (managed by host-001-ssh-config-windows.ps1) >>>'
+$syncEnd  = '# <<< LRLocal beacon clock-sync ssh wrapper <<<'
+Say "Installing the beacon clock-sync ssh wrapper into your PowerShell profile"
+if (-not $PROFILE) {
+    Warn "no `$PROFILE path available - skipping the clock-sync wrapper"
+} else {
+    $profDir = Split-Path -Parent $PROFILE
+    if ($profDir -and -not (Test-Path $profDir)) { New-Item -ItemType Directory -Path $profDir -Force | Out-Null }
+    $prof = if (Test-Path $PROFILE) { Get-Content $PROFILE -Raw } else { '' }
+    if ($null -eq $prof) { $prof = '' }
+    # [c] idempotent: strip any prior managed block before re-adding
+    if ($prof -match [regex]::Escape($syncMark)) {
+        $pat  = "(?s)\r?\n?" + [regex]::Escape($syncMark) + ".*?" + [regex]::Escape($syncEnd) + "\r?\n?"
+        $prof = [regex]::Replace($prof, $pat, "`r`n")
+    }
+    # [c] preserve the -F <file> the profile's own wrapper pins, if any (section 3)
+    $fArg = if ($wrapperCfg) { " -F `"$wrapperCfg`"" } else { '' }
+    $block = @"
+$syncMark
+function ssh {
+    `$real = (Get-Command ssh.exe -CommandType Application | Select-Object -First 1).Source
+    `$beacon = `$false
+    foreach (`$a in `$args) { if (`$a -is [string] -and (`$a -eq 'ddh-pi4-beacon' -or `$a -eq '192.168.3.1' -or `$a -like '*@192.168.3.1')) { `$beacon = `$true; break } }
+    if (`$beacon) {
+        `$e = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1   # +1s compensates the ssh round-trip, matching the config hook
+        try { & `$real -o PermitLocalCommand=no -o ConnectTimeout=8 ddh-pi4-beacon "sudo -n date -us @`$e" *> `$null } catch { }
+    }
+    & `$real$fArg @args
+}
+$syncEnd
+"@
+    $new = ($prof.TrimEnd() + "`r`n`r`n" + $block + "`r`n").TrimStart("`r","`n")
+    Set-Content -Path $PROFILE -Value $new -Encoding utf8
+    Ok "clock-sync wrapper installed -> $PROFILE"
+    Warn "open a NEW PowerShell window (or run: . `$PROFILE) for it to take effect"
+}
+
 # ── 4. Verify ────────────────────────────────────────────────────────────────
 Say "Verifying"
 $fail = 0
