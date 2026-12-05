@@ -52,6 +52,19 @@ hosts — that is intentional, not sloppiness; do not "fix" it.
 e.g. `/Volumes/USRP03/LRLocal-Mac-EnvSetup`. Step 040 pins that as `$LRKIT`
 and installs `kit` (cd there) and `gitpull` (run `field-010`) into `~/.zshrc`.
 
+**The TX Pi beacon** (B200mini → ZX60-63GLN PA):
+
+- Power: `GAIN` in `11-tx-beacon-usrpb200-code/run.conf` is the knob;
+  `PA_BACKOFF=on` (default) clamps it to ≤ 80 dB = full power under PA
+  compression (Yi 2026-08-26); `PEAK=0.5` is a separate 6 dB digital backoff.
+  P1dB of the constant-envelope v2 beacon ≈ TX 74–75 dB, so "−5 dB from
+  compression" = GAIN 70.
+- It runs as systemd `tx-beacon-b200mini.service` (`run.sh`, no CLI args:
+  `run.conf` is the single source, edits survive reboot; 60 s USB warm-up).
+  Only `/usr/bin/date` is NOPASSWD: restarting the service
+  (`sudo systemctl restart tx-beacon-b200mini`) is Yi's. *(Pi read 2026-09-17;
+  not reachable from here on 2026-12-05.)*
+
 ## 3. Conventions to follow when editing
 
 - **Idempotent managed blocks.** Anything written into a user's `~/.zshrc`,
@@ -210,6 +223,22 @@ Outstanding:
 - Unit 03 is current (`29b1798`), clean, and needs nothing.
 - `/Volumes/USRP03` was at 539 GiB free (72% used) and falling during captures;
   a full disk is what kills a pull mid-checkout.
+
+## 7. Pitfalls (field ops)
+
+- **Pi log times wrong / log folders filed under the wrong date** → the Pi has
+  no RTC and restores its last saved time at boot (a reboot loses any
+  correction) → the operator's ssh clock push (`sudo date -us`) fixes it: the
+  `~/.ssh/config` hook from a bash-capable ssh (macOS, Git Bash), on Windows
+  PowerShell the profile wrapper `host-001` §3b installs (`b70b9d5`); else push
+  `ssh ddh-pi4-beacon "sudo -n date -us @$(date +%s)"` by hand, and re-push
+  after every power cycle.
+- **Reading the Pi's clock through a hooked ssh corrects it as you look** →
+  read it with `ssh -o PermitLocalCommand=no` (in Windows PowerShell call
+  `ssh.exe` directly: the §3b wrapper pushes the clock whatever the options).
+- **Raising TX gain while the RX AGC floor stays put makes clipping worse**
+  (0828: four of five minis clipped at AGC floor 55 dB) → lower `--agc-min` or
+  add external attenuation instead.
 
 ## 2026-08-14 — GPS-first clock sync + link file (Claude, authored on mac-05)
 
